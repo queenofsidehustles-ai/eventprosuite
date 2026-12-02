@@ -33,6 +33,7 @@ button{font:inherit;cursor:pointer;border:none;background:none}
 /* Site root — filled by JS */
 #site-root{display:none}
 #site-root.visible{display:block}
+.pbh-svc{grid-column:1/-1;width:100%;text-align:center;margin:30px 0 6px}.pbh-svc:first-child{margin-top:0}.pbh-svc-h{font-family:inherit;font-size:1.6rem;font-weight:700;line-height:1.2;margin:0;color:inherit}.pbh-svc-t{margin:4px 0 0;opacity:.75}
 </style>
 </head>
 <body>
@@ -64,6 +65,37 @@ button{font:inherit;cursor:pointer;border:none;background:none}
   function packageBookURL(base,pkg){
     if(!base||base.charAt(0)==='#'||!pkg||!pkg.name)return base;
     return base+(base.includes('?')?'&':'?')+'service='+encodeURIComponent(String(pkg.name));
+  }
+
+  /* ── More than one party type ──
+     niche_data is the first party type; niche_data.extra_services holds the
+     rest, and package.service says which one a package belongs to ('main' or
+     missing = the first). With more than one, packages are ordered party type
+     by party type and carry _svc so each template can print a heading. */
+  function siteServices(niche){
+    niche=niche||{};
+    const extra=Array.isArray(niche.extra_services)?niche.extra_services.filter(x=>x&&x.id&&String(x.name||'').trim()):[];
+    if(!extra.length)return[];
+    return[{id:'main',name:String(niche.name||'').trim()||'Parties',icon:niche.icon||'',tagline:niche.tagline||'',description:niche.description||''},...extra.map(x=>({id:x.id,name:String(x.name).trim(),icon:x.icon||'',tagline:x.tagline||'',description:x.description||''}))];
+  }
+  function serviceListLabel(niche){
+    const names=siteServices(niche).map(x=>x.name);
+    if(names.length<2)return null;
+    return names.slice(0,-1).join(', ')+' & '+names[names.length-1];
+  }
+  function groupPackagesByService(niche,pkgs){
+    const svcs=siteServices(niche);
+    if(!pkgs||!svcs.length)return pkgs;
+    const idx=id=>{const k=svcs.findIndex(x=>x.id===(id||'main'));return k<0?0:k};
+    return pkgs.map((p,i)=>({p,i,o:idx(p&&p.service)})).sort((a,b)=>a.o-b.o||a.i-b.i).map(({p,o})=>p?{...p,_svc:svcs[o]}:p);
+  }
+  /* Heading before the first package of each party type; '' when not needed. */
+  function svcHead(list,i,cls){
+    const p=list[i];
+    if(!p||!p._svc)return'';
+    if(i>0&&list[i-1]&&list[i-1]._svc&&list[i-1]._svc.id===p._svc.id)return'';
+    const s=p._svc;
+    return`<div class="pbh-svc${cls?' '+cls:''}"><h3 class="pbh-svc-h">${s.icon?esc(s.icon)+' ':''}${esc(s.name)}</h3>${s.tagline?`<p class="pbh-svc-t">${esc(s.tagline)}</p>`:''}</div>`;
   }
 
   /* ── Builder → site normalizers ──
@@ -171,7 +203,7 @@ button{font:inherit;cursor:pointer;border:none;background:none}
     const niche_data   =(wb&&wb.niche_data)||{};
     const about_data   =(wb&&wb.about_data)||{};
     const gallery_data =(wb&&wb.gallery_data)||{};
-    const packages_data=(wb&&Array.isArray(wb.packages_data)&&wb.packages_data.length>0)?wb.packages_data:null;
+    const packages_data=groupPackagesByService(niche_data,(wb&&Array.isArray(wb.packages_data)&&wb.packages_data.length>0)?wb.packages_data:null);
     const reviews_data =(wb&&Array.isArray(wb.reviews_data)&&wb.reviews_data.length>0)?wb.reviews_data:null;
     const faq_data     =(wb&&wb.faq_data&&Array.isArray(wb.faq_data.items)&&wb.faq_data.items.length>0)?wb.faq_data:null;
     const addons_data  =(wb&&Array.isArray(wb.addons_data))?wb.addons_data:[];
@@ -200,7 +232,7 @@ button{font:inherit;cursor:pointer;border:none;background:none}
     const socialCustom   =first(brand_data.socialCustom);
     const phone          =first(pd.contactPhone,brand_data.phone);
     const email          =first(pd.contactEmail,brand_data.email);
-    const nicheLabel     =first(niche_data.name,wb&&wb.niche_type);
+    const nicheLabel     =serviceListLabel(niche_data)||first(niche_data.name,wb&&wb.niche_type);
 
     const city=first(pd.city,brand_data.city);
 
@@ -696,10 +728,10 @@ body{background:var(--ivory);color:var(--ink);font-family:var(--sans);-webkit-fo
     /* Party menu */
     let menuHTML='';
     if(p.pkgs.length){
-      const items=p.pkgs.map(pkg=>{
+      const items=p.pkgs.map((pkg,pi)=>{
         const price=tpl3_money(pkg.price)||'Ask for pricing';
         const meta=tpl3_pkgMeta(pkg);
-        return`<article class="lx-item">
+        return`${svcHead(p.pkgs,pi)}<article class="lx-item">
           <div class="lx-item-top"><h3 class="lx-item-name">${esc(pkg.name||'Package')}</h3><span class="lx-leader"></span><span class="lx-item-price">${esc(price)}</span></div>
           ${meta.length?`<div class="lx-item-meta">${meta.join(', ')}</div>`:''}
           ${includesList(pkg,'lx-incl')}
@@ -955,7 +987,7 @@ details.pp-faq-item[open] summary.pp-faq-q::after{content:'－'}
       d.packages_data.forEach((pkg,i)=>{
         const price=pkg.price!=null?(typeof pkg.price==='number'?'$'+pkg.price:esc(String(pkg.price))):'Ask us!';
         const isFeature=i===1;
-        pkgsHTML+=`<div class="pp-card${isFeature?' featured':''}">
+        pkgsHTML+=`${svcHead(d.packages_data,i)}<div class="pp-card${isFeature?' featured':''}">
           <div class="pp-card-top">
             <div class="pp-card-emoji">${EMOJIS[i%EMOJIS.length]}</div>
             <div class="pp-card-name">${esc(pkg.name||'Package')}</div>
@@ -1242,9 +1274,9 @@ details.st-faq-item[open] summary.st-faq-q::after{content:'−'}
     /* Packages */
     let pkgsHTML='';
     if(d.packages_data){
-      d.packages_data.forEach(pkg=>{
+      d.packages_data.forEach((pkg,pi)=>{
         const price=pkg.price!=null?(typeof pkg.price==='number'?'$'+pkg.price:esc(String(pkg.price))):'Contact for pricing';
-        pkgsHTML+=`<div class="st-pkg">
+        pkgsHTML+=`${svcHead(d.packages_data,pi)}<div class="st-pkg">
           <div class="st-pkg-info">
             <div class="st-pkg-name">${esc(pkg.name||'Package')}</div>
             <div class="st-pkg-pills">${pkg.duration?`<span class="st-pkg-pill">⏱ ${esc(String(pkg.duration))}</span>`:''} ${pkg.kids?`<span class="st-pkg-pill">👧 Up to ${esc(String(pkg.kids))} kids</span>`:''}</div>
@@ -1604,9 +1636,9 @@ body{background:var(--linen);color:var(--ink);font-family:var(--sans);-webkit-fo
     /* Packages as picnic / movie-night tickets */
     let pkgHTML='';
     if(p.pkgs.length){
-      pkgHTML=`<div class="gd-tickets tpl3-rv">${p.pkgs.map(pkg=>{
+      pkgHTML=`<div class="gd-tickets tpl3-rv">${p.pkgs.map((pkg,pi)=>{
         const meta=tpl3_pkgMeta(pkg);
-        return`<div class="gd-tk"><article class="gd-ticket">
+        return`${svcHead(p.pkgs,pi)}<div class="gd-tk"><article class="gd-ticket">
           <div class="gd-ticket-strip gd-gingham"></div>
           <div class="gd-ticket-top">
             <h3 class="gd-ticket-name">${esc(pkg.name||'Package')}</h3>
@@ -1920,9 +1952,9 @@ body{background:#fff;color:var(--ink);font-family:var(--sans);-webkit-font-smoot
 
     let pkgHTML='';
     if(p.pkgs.length){
-      pkgHTML=`<div class="bl-cards tpl3-rv">${p.pkgs.map(pkg=>{
+      pkgHTML=`<div class="bl-cards tpl3-rv">${p.pkgs.map((pkg,pi)=>{
         const meta=tpl3_pkgMeta(pkg);
-        return`<article class="bl-card"><div class="bl-card-hd"><h3 class="bl-card-name">${esc(pkg.name||'Package')}</h3><div class="bl-card-price">${esc(tpl3_money(pkg.price)||'Ask for pricing')}</div>${meta.length?`<div class="bl-chips">${meta.map(m=>`<span class="bl-chip">${m}</span>`).join('')}</div>`:''}</div>
+        return`${svcHead(p.pkgs,pi)}<article class="bl-card"><div class="bl-card-hd"><h3 class="bl-card-name">${esc(pkg.name||'Package')}</h3><div class="bl-card-price">${esc(tpl3_money(pkg.price)||'Ask for pricing')}</div>${meta.length?`<div class="bl-chips">${meta.map(m=>`<span class="bl-chip">${m}</span>`).join('')}</div>`:''}</div>
           <div class="bl-card-bd">${includesList(pkg,'bl-incl')}<a href="${esc(packageBookURL(d.bookURL,pkg))}" class="bl-btn tpl3-sheen">Book this package</a></div></article>`;}).join('')}</div>`;
       if(d.addons.length)pkgHTML+=`<div class="bl-addons tpl3-rv"><h3>Add-ons</h3><ul class="bl-addon-row">${d.addons.map(a=>`<li>${esc(a.name)}${a.price?`<b>${esc(a.price)}</b>`:''}</li>`).join('')}</ul></div>`;
     }else{

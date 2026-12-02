@@ -886,7 +886,7 @@ body:not(.show-advanced) .essential-wide{grid-column:1/-1}
             <div class="grid-2">
               <div class="field">
                 <label>Service name</label>
-                <input type="text" id="nicheName" placeholder="e.g. Stuff-A-Bear Parties" oninput="onSectionInput('niche')"/>
+                <input type="text" id="nicheName" placeholder="e.g. Stuff-A-Bear Parties" oninput="onSectionInput('niche')" onchange="if(extraServices.length)renderPackages()"/>
               </div>
               <div class="field">
                 <label>Icon (single emoji)</label>
@@ -901,6 +901,9 @@ body:not(.show-advanced) .essential-wide{grid-column:1/-1}
               <label>Short description (2-3 sentences)</label>
               <textarea id="nicheDescription" placeholder="What's this service about? Why is it special?" oninput="onSectionInput('niche')"></textarea>
             </div>
+            <div id="extraServices"></div>
+            <button type="button" onclick="addExtraService()" style="width:100%;padding:12px;background:transparent;border:2px dashed var(--line-strong);border-radius:14px;color:var(--plum-900);font-weight:600;cursor:pointer;font-family:inherit;font-size:.92rem;margin-top:8px">+ Add another party type (e.g. Nerf parties, farm parties)</button>
+            <div class="field-help" style="margin-top:6px">Offer more than one kind of party? Add each one here, then pick which party type each package belongs to. Your website groups the packages under each party type.</div>
           </div>
         </div>
 
@@ -1747,6 +1750,8 @@ async function loadExistingBuild(){
       if(n.name)$('nicheName').value=n.name;
       if(n.tagline)$('nicheTagline').value=n.tagline;
       if(n.description)$('nicheDescription').value=n.description;
+      extraServices=Array.isArray(n.extra_services)?n.extra_services.filter(x=>x&&x.id).map(x=>({...x})):[];
+      renderExtraServices();
     }
 
     // Restore Step 3 — packages
@@ -1926,7 +1931,8 @@ function previewTemplate(tpl){
         icon:$('nicheIcon')?$('nicheIcon').value:'',
         name:$('nicheName')?$('nicheName').value:'',
         tagline:$('nicheTagline')?$('nicheTagline').value:'',
-        description:$('nicheDescription')?$('nicheDescription').value:''
+        description:$('nicheDescription')?$('nicheDescription').value:'',
+        extra_services:cleanExtraServices()
       },
       about_data:{
         ownerName:$('ownerName')?$('ownerName').value:'',
@@ -2245,7 +2251,8 @@ function currentBuildPayload(){
       icon:$('nicheIcon')?$('nicheIcon').value:'',
       name:$('nicheName')?$('nicheName').value:'',
       tagline:$('nicheTagline')?$('nicheTagline').value:'',
-      description:$('nicheDescription')?$('nicheDescription').value:''
+      description:$('nicheDescription')?$('nicheDescription').value:'',
+        extra_services:cleanExtraServices()
     },
     packages_data:packagesData,
     addons_data:addonsData,
@@ -2428,6 +2435,10 @@ function renderPackages(){
         <strong style="font-family:'Playfair Display',serif;color:var(--plum-900);font-size:1rem;flex:1">${p.tier||'Tier'}</strong>
         ${packagesData.length>1?`<button type="button" onclick="removePackage(${i})" style="background:transparent;border:none;color:var(--danger);font-size:.78rem;font-weight:600;cursor:pointer;padding:4px 8px;border-radius:6px;font-family:inherit">× Remove</button>`:''}
       </div>
+      ${extraServices.length?`<div class="field">
+        <label>Party type</label>
+        <select data-pkg="${i}" data-field="service" onchange="updatePackageField(this)">${serviceOptions().map(o=>`<option value="${escapeHtml(o.id)}"${(p.service||'main')===o.id?' selected':''}>${escapeHtml(o.name)}</option>`).join('')}</select>
+      </div>`:''}
       <div class="grid-2">
         <div class="field">
           <label>Tier label</label>
@@ -2460,6 +2471,52 @@ function renderPackages(){
   `).join('')+`
     <button type="button" onclick="addPackage()" style="grid-column:1/-1;padding:14px;background:transparent;border:2px dashed var(--line-strong);border-radius:14px;color:var(--plum-900);font-weight:600;cursor:pointer;font-family:inherit;font-size:.92rem;margin-top:8px">+ Add another package${packagesData.length>=3?' (great for multi-niche or adult tiers)':''}</button>
   `;
+}
+
+// ─── MORE THAN ONE PARTY TYPE ────────────────────────────────────
+// The first service lives in the Service name / tagline fields above. Any
+// extra party types are saved on niche_data.extra_services, and each package
+// says which one it belongs to with package.service ('main' = the first).
+let extraServices=[];
+function serviceOptions(){
+  const mainName=($('nicheName')&&$('nicheName').value.trim())||'Main party type';
+  return[{id:'main',name:mainName},...extraServices.map((s,k)=>({id:s.id,name:String(s.name||'').trim()||('Party type '+(k+2))}))];
+}
+function cleanExtraServices(){
+  return extraServices.map(s=>({id:s.id,icon:String(s.icon||'').trim(),name:String(s.name||'').trim(),tagline:String(s.tagline||'').trim(),description:String(s.description||'').trim()}));
+}
+function renderExtraServices(){
+  const box=$('extraServices');if(!box)return;
+  box.innerHTML=extraServices.map((s,k)=>`
+    <div class="pkg-card" style="margin-top:12px">
+      <div class="pkg-card-head">
+        <strong style="font-family:'Playfair Display',serif;color:var(--plum-900);font-size:1rem;flex:1">Party type ${k+2}</strong>
+        <button type="button" onclick="removeExtraService(${k})" style="background:transparent;border:none;color:var(--danger);font-size:.78rem;font-weight:600;cursor:pointer;padding:4px 8px;border-radius:6px;font-family:inherit">× Remove</button>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>Party type name</label><input type="text" value="${escapeHtml(s.name||'')}" data-svc="${k}" data-field="name" oninput="updateExtraService(this)" onchange="renderPackages()" placeholder="e.g. Nerf Battle Parties"/></div>
+        <div class="field"><label>Icon (single emoji)</label><input type="text" value="${escapeHtml(s.icon||'')}" data-svc="${k}" data-field="icon" oninput="updateExtraService(this)" maxlength="2" placeholder="🎯"/></div>
+      </div>
+      <div class="field"><label>Tagline (optional)</label><input type="text" value="${escapeHtml(s.tagline||'')}" data-svc="${k}" data-field="tagline" oninput="updateExtraService(this)" placeholder="e.g. Foam darts, forts and big laughs"/></div>
+      <div class="field"><label>Short description (optional)</label><textarea data-svc="${k}" data-field="description" oninput="updateExtraService(this)" placeholder="What makes this party special?">${escapeHtml(s.description||'')}</textarea></div>
+    </div>`).join('');
+}
+function addExtraService(){
+  extraServices.push({id:'svc-'+Date.now().toString(36),icon:'',name:'',tagline:'',description:''});
+  renderExtraServices();renderPackages();onSectionInput('niche');
+  setTimeout(()=>{const ins=document.querySelectorAll('#extraServices input[data-field="name"]');if(ins.length)ins[ins.length-1].focus()},50);
+}
+function updateExtraService(el){
+  const s=extraServices[parseInt(el.dataset.svc)];
+  if(s)s[el.dataset.field]=el.value;
+  onSectionInput('niche');
+}
+function removeExtraService(k){
+  const s=extraServices[k];if(!s)return;
+  if(!confirm('Remove this party type? Its packages will move to your main party type.'))return;
+  packagesData.forEach(p=>{if(p.service===s.id)p.service='main'});
+  extraServices.splice(k,1);
+  renderExtraServices();renderPackages();onSectionInput('niche');onSectionInput('packages');
 }
 
 function addPackage(){
@@ -2797,18 +2854,27 @@ function openPublishedWebsite(){
 }
 
 function packagesForBookingPage(){
+  // With more than one party type, list packages party type by party type and
+  // start each description with its party type so parents can tell them apart.
+  const opts=extraServices.length?serviceOptions():null;
+  const order=id=>{const k=opts?opts.findIndex(o=>o.id===(id||'main')):0;return k<0?0:k};
   return (packagesData||[])
     .filter(pkg=>pkg&&String(pkg.name||'').trim())
-    .map(pkg=>({
-      name:String(pkg.name||'').trim(),
-      price:String(pkg.price||'').trim(),
-      duration:String(pkg.duration||'').trim(),
-      description:String(pkg.included||'')
+    .map((pkg,i)=>({pkg,i,o:order(pkg.service)}))
+    .sort((a,b)=>a.o-b.o||a.i-b.i)
+    .map(({pkg,o})=>{
+      const included=String(pkg.included||'')
         .split('\n')
         .map(line=>line.trim())
         .filter(Boolean)
-        .join(' · ')
-    }));
+        .join(' · ');
+      return{
+        name:String(pkg.name||'').trim(),
+        price:String(pkg.price||'').trim(),
+        duration:String(pkg.duration||'').trim(),
+        description:opts?[opts[o].name,included].filter(Boolean).join(' · '):included
+      };
+    });
 }
 
 async function syncPublishedWebsiteToBookingPage(){
@@ -3069,7 +3135,8 @@ async function downloadSite(){
           icon:$('nicheIcon')?$('nicheIcon').value:'',
           name:$('nicheName')?$('nicheName').value:'',
           tagline:$('nicheTagline')?$('nicheTagline').value:'',
-          description:$('nicheDescription')?$('nicheDescription').value:''
+          description:$('nicheDescription')?$('nicheDescription').value:'',
+        extra_services:cleanExtraServices()
         },
         about_data:{
           ownerName:$('ownerName')?$('ownerName').value:'',

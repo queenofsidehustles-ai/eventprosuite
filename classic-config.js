@@ -52,8 +52,16 @@
     const email = first(pd.contactEmail, brand.email, pd.bizEmail);
     const city = first(pd.city, brand.city);
 
-    const packages = list(wb.packages_data).filter(p => p && text(p.name)).map((p, idx, all) => {
-      const note = [p.kids ? p.kids + ' kids' : '', text(p.duration)].filter(Boolean).join(' · ');
+    // More than one party type: order packages party type by party type and
+    // start each note with its party type (see siteServices in site.html).
+    const extra = list(niche.extra_services).filter(x => x && x.id && text(x.name));
+    const svcs = extra.length ? [{ id: 'main', name: first(niche.name, 'Parties') }].concat(extra.map(x => ({ id: x.id, name: text(x.name) }))) : [];
+    const svcIdx = id => { const k = svcs.findIndex(x => x.id === (id || 'main')); return k < 0 ? 0 : k; };
+    const ordered = svcs.length
+      ? list(wb.packages_data).map((p, i) => ({ p, i, o: svcIdx(p && p.service) })).sort((a, b) => a.o - b.o || a.i - b.i).map(x => x.p)
+      : list(wb.packages_data);
+    const packages = ordered.filter(p => p && text(p.name)).map((p, idx, all) => {
+      const note = [svcs.length ? svcs[svcIdx(p.service)].name : '', p.kids ? p.kids + ' kids' : '', text(p.duration)].filter(Boolean).join(' · ');
       return {
         id: 'pkg-' + idx,
         name: text(p.name),
